@@ -1,0 +1,1048 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <!-- 行動端視窗縮放控制，防止使用者手勢縮放干擾遊戲 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, shrink-to-fit=no">
+    <title>多人跑酷挑戰賽 - 自動連結版</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 隱藏捲軸但保留滾動功能 */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.3);
+            border-radius: 4px;
+        }
+        
+        /* 防止雙擊放大、長按選取等預設觸控行為，確保手機遊玩流暢 */
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            touch-action: none;
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        /* 科幻風格字體與發光效果 */
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&display=swap');
+        .font-sci-fi {
+            font-family: 'Orbitron', sans-serif;
+        }
+        .glow-text {
+            text-shadow: 0 0 10px rgba(0, 255, 255, 0.8), 0 0 20px rgba(0, 255, 255, 0.4);
+        }
+        .glow-box {
+            box-shadow: 0 0 25px rgba(0, 255, 255, 0.4), inset 0 0 15px rgba(0, 255, 255, 0.1);
+        }
+    </style>
+</head>
+<body class="bg-black flex items-center justify-center p-0 md:p-4 font-sci-fi selection:bg-cyan-400 selection:text-black">
+
+    <!-- 遊戲外層容器 -->
+    <div id="game-container" class="relative w-full h-full md:h-[90vh] md:max-w-6xl md:rounded-xl overflow-hidden bg-gray-900 border-0 md:border-2 border-cyan-500 glow-box flex flex-col">
+        
+        <!-- 遊戲畫布：填滿容器 -->
+        <canvas id="gameCanvas" class="block w-full h-full bg-black flex-grow cursor-pointer"></canvas>
+
+        <!-- 聲音切換按鈕 -->
+        <button id="muteBtn" class="absolute top-4 left-4 bg-black/60 border border-cyan-500 hover:bg-cyan-500 hover:text-black text-cyan-400 p-2.5 rounded-full backdrop-blur-md transition-all shadow-[0_0_15px_rgba(0,255,255,0.3)] hover:shadow-[0_0_25px_rgba(0,255,255,0.7)] z-30 flex items-center justify-center w-10 h-10 text-sm" title="切換音樂 (Mute/Unmute)">
+            🔊
+        </button>
+
+        <!-- 手機版專屬底欄控制提示 -->
+        <div id="touch-indicator" class="absolute bottom-4 left-0 right-0 flex justify-center pointer-events-none md:hidden z-10">
+            <span class="bg-black/60 border border-cyan-500/40 text-cyan-400 text-xs px-4 py-2 rounded-full backdrop-blur-sm tracking-widest animate-bounce">
+                👆 點擊螢幕任意位置跳躍
+            </span>
+        </div>
+
+        <!-- 開始畫面 -->
+        <div id="start-screen" class="absolute inset-0 bg-black/85 backdrop-blur-md flex flex-col items-center justify-center text-white z-10 p-4 transition-opacity duration-300 overflow-y-auto">
+            
+            <!-- 右上角問卷連結按鈕 -->
+            <a href="https://forms.gle/tWPY8VTFSPLUCqVZ9" target="_blank" class="absolute top-4 right-4 bg-purple-950/85 hover:bg-purple-500 border border-purple-500 text-purple-300 hover:text-black px-3 py-2 rounded font-black text-[10px] sm:text-xs transition-all flex items-center gap-1.5 shadow-[0_0_15px_rgba(168,85,247,0.5)] hover:shadow-[0_0_25px_rgba(168,85,247,0.9)] tracking-widest z-30">
+                <span>📋</span> 
+                <span class="hidden sm:inline-block">FEEDBACK (填寫問卷)</span>
+                <span class="sm:hidden">填問卷</span>
+            </a>
+
+            <h1 class="text-3xl sm:text-5xl md:text-6xl font-black mb-4 md:mb-8 text-cyan-400 glow-text tracking-widest flex items-center gap-2 text-center mt-12 sm:mt-0">
+                <span>⚡</span> 賽博跑酷: 霓虹覺醒
+            </h1>
+            
+            <div class="bg-gray-900/90 p-5 sm:p-8 rounded-lg border border-cyan-500/50 w-full max-w-xl flex flex-col items-center gap-6 glow-box">
+                <!-- 系統自動配發代號區塊 -->
+                <div class="w-full text-center">
+                    <label class="block text-xs sm:text-sm font-bold text-cyan-500 mb-2 tracking-wider uppercase">SYSTEM CODENAME (系統已配發代號)</label>
+                    <div class="flex items-center justify-center gap-3 bg-black/80 border border-cyan-700 rounded p-4 shadow-inner">
+                        <span id="allocatedNameDisplay" class="text-xl sm:text-3xl font-black text-cyan-400 tracking-wider">GENERATING...</span>
+                        <!-- 重新隨機代號按鈕 -->
+                        <button id="rerollBtn" title="重新更換代號" class="p-2 bg-cyan-950 hover:bg-cyan-900 border border-cyan-500 rounded text-cyan-400 transition transform active:scale-90 z-20">
+                            🔄
+                        </button>
+                    </div>
+                </div>
+
+                <button id="startBtn" class="w-full bg-cyan-600 hover:bg-cyan-500 text-black font-black py-4 px-8 rounded text-xl sm:text-2xl shadow-[0_0_20px_rgba(0,255,255,0.7)] transition-all transform active:scale-95 uppercase tracking-[0.2em] border border-cyan-300 z-20">
+                    INITIALIZE GAME (開始)
+                </button>
+            </div>
+            
+            <div class="mt-6 md:mt-8 text-xs sm:text-base text-cyan-200 font-medium flex flex-col items-center gap-1.5 text-center px-4">
+                <p class="hidden sm:block">
+                    <span class="inline-block bg-black px-3 py-1 rounded border border-cyan-700 shadow-sm mr-2 text-cyan-400">SPACE / UP</span> 或 <span class="inline-block bg-black px-3 py-1 rounded border border-cyan-700 shadow-sm mx-2 text-cyan-400">TAP</span> 跳躍
+                </p>
+                <p class="sm:hidden text-cyan-300">
+                    觸碰螢幕任意處皆可跳躍
+                </p>
+                <p class="text-[10px] sm:text-xs text-cyan-500 tracking-wider">
+                    [ 支援二段跳 (DOUBLE JUMP) ] | [ 收集 🛡️ 獲得護盾 ]
+                </p>
+            </div>
+        </div>
+
+        <!-- 遊戲結束與排行榜畫面 -->
+        <div id="game-over-screen" class="absolute inset-0 bg-black/95 backdrop-blur-lg flex flex-col items-center justify-center text-white z-20 p-4 hidden opacity-0 transition-opacity duration-500 overflow-y-auto">
+            
+            <h2 class="text-3xl sm:text-5xl md:text-6xl font-black text-red-500 mb-1 md:mb-2 drop-shadow-[0_0_20px_rgba(255,0,0,0.8)] tracking-widest text-center">SYSTEM FAILURE</h2>
+            <p class="text-base sm:text-2xl mb-4 md:mb-6 text-gray-300 text-center">
+                <span id="finalPlayerName" class="font-bold text-cyan-300"></span> - SCORE: 
+                <span id="finalScore" class="text-cyan-400 font-black text-3xl sm:text-5xl ml-2 glow-text">0</span>
+            </p>
+
+            <!-- 載入中狀態 -->
+            <div id="loading-leaderboard" class="text-cyan-400 mb-6 animate-pulse flex items-center gap-3 font-medium tracking-wide text-sm sm:text-lg">
+                <div class="w-5 h-5 sm:w-6 sm:h-6 border-2 border-cyan-500 border-t-transparent rounded-full animate-spin"></div>
+                UPLOADING SCORE TO CLOUD SYSTEM...
+            </div>
+
+            <!-- 排行榜區塊 -->
+            <div id="leaderboard-container" class="bg-gray-900 border border-cyan-500/50 p-4 sm:p-6 rounded-lg w-full max-w-2xl hidden flex-col glow-box">
+                <div class="flex justify-between items-center mb-3 border-b border-cyan-800 pb-2.5">
+                    <h3 class="text-lg sm:text-2xl md:text-3xl font-bold text-cyan-400 flex items-center gap-2 tracking-wide">
+                        🌐 GLOBAL NETRUNNERS
+                    </h3>
+                    <span id="connection-status" class="text-[9px] sm:text-xs px-2 py-1 rounded bg-green-900 text-green-400 border border-green-600 font-mono">
+                        DATALINK: SECURE
+                    </span>
+                </div>
+                
+                <div class="flex text-[10px] sm:text-sm text-gray-400 mb-2 px-2 font-bold">
+                    <div class="w-12 sm:w-16 text-center">排名</div>
+                    <div class="flex-1">玩家</div>
+                    <div class="w-20 sm:w-24 text-right">分數</div>
+                </div>
+
+                <ul id="leaderboard-list" class="space-y-1.5 sm:space-y-2.5 max-h-[160px] sm:max-h-[200px] overflow-y-auto pr-1 custom-scrollbar">
+                    <!-- 列表項目透過 JS 動態生成 -->
+                </ul>
+            </div>
+
+            <!-- 底部動作按鈕區域 (包含問卷) -->
+            <div class="flex flex-col sm:flex-row gap-4 mt-6 md:mt-8 w-full max-w-xl px-4 justify-center z-30">
+                <button id="restartBtn" class="bg-transparent border-2 border-cyan-500 text-cyan-400 hover:bg-cyan-500 hover:text-black font-bold py-3 px-6 sm:py-4 rounded text-sm sm:text-lg transition-all transform active:scale-95 hidden tracking-widest flex-1">
+                    REBOOT SEQUENCE (再玩一次)
+                </button>
+                <a id="gameOverFeedbackBtn" href="https://forms.gle/tWPY8VTFSPLUCqVZ9" target="_blank" class="bg-purple-950/40 border-2 border-purple-500 text-purple-300 hover:bg-purple-500 hover:text-black font-bold py-3 px-6 sm:py-4 rounded text-sm sm:text-lg transition-all transform active:scale-95 hidden tracking-widest flex-1 text-center flex items-center justify-center gap-2 shadow-[0_0_15px_rgba(168,85,247,0.3)] hover:shadow-[0_0_25px_rgba(168,85,247,0.7)]">
+                    📋 FILL FEEDBACK (填問卷)
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // 🛠️ 貼心提示：請在下方雙引號內貼上您部署獲得的 Google Apps Script 網頁應用程式網址！
+        // 範例格式："https://script.google.com/macros/s/AKfycb...xxxxx.../exec"
+        // =========================================================================
+        const GAS_URL = "https://script.google.com/macros/s/AKfycbxUy3txNyMuQM6_uC-7pw5wXrbGeqpaUEuyj7fIRoiwZlKMeiMLa0WlzR-3iouh7vYPGA/exec"; 
+        // 💡 註記：若此處維持為空字串，遊戲會自動開啟「模擬模式」，供您直接在右側 Preview 試玩！
+        // =========================================================================
+
+        // =========================================================================
+        // 🎹 CYBERPUNK 網頁合成音樂系統 (Web Audio API)
+        // =========================================================================
+        class CyberSynthBGM {
+            constructor() {
+                this.ctx = null;
+                this.isPlaying = false;
+                this.isMuted = false;
+                this.tempo = 125; // 速度 (BPM)
+                this.currentBeat = 0;
+                this.timerId = null;
+                this.nextNoteTime = 0.0;
+                this.scheduleAheadTime = 0.1; 
+                this.lookahead = 25.0; 
+                
+                // 經典賽博龐克 Synthwave 循環和弦級數：Am -> F -> G -> Em
+                this.progression = [
+                    { bass: 55.00, melody: [220.00, 261.63, 329.63, 392.00] }, // Am7 (A1/A2 貝斯)
+                    { bass: 43.65, melody: [174.61, 220.00, 261.63, 349.23] }, // Fmaj7 (F1/F2 貝斯)
+                    { bass: 49.00, melody: [196.00, 246.94, 293.66, 392.00] }, // G6 (G1/G2 貝斯)
+                    { bass: 41.20, melody: [164.81, 196.00, 246.94, 329.63] }  // Em7 (E1/E2 貝斯)
+                ];
+            }
+
+            init() {
+                if (this.ctx) return;
+                try {
+                    this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                    this.masterVolume = this.ctx.createGain();
+                    this.masterVolume.gain.setValueAtTime(0.18, this.ctx.currentTime); // 調整至舒適音量
+                    this.masterVolume.connect(this.ctx.destination);
+                } catch(e) {
+                    console.error("無法初始化 Web Audio API:", e);
+                }
+            }
+
+            start() {
+                this.init();
+                if (!this.ctx || this.isPlaying) return;
+                
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+                
+                this.isPlaying = true;
+                this.currentBeat = 0;
+                this.nextNoteTime = this.ctx.currentTime;
+                this.scheduler();
+            }
+
+            scheduler() {
+                if (!this.isPlaying) return;
+                while (this.nextNoteTime < this.ctx.currentTime + this.scheduleAheadTime) {
+                    this.scheduleBeat(this.currentBeat, this.nextNoteTime);
+                    this.advanceBeat();
+                }
+                this.timerId = setTimeout(() => this.scheduler(), this.lookahead);
+            }
+
+            advanceBeat() {
+                const secondsPerBeat = 60.0 / this.tempo / 2; // 8分音符
+                this.nextNoteTime += secondsPerBeat;
+                this.currentBeat = (this.currentBeat + 1) % 32; // 4個小節，共 32 個半拍
+            }
+
+            scheduleBeat(beat, time) {
+                if (this.isMuted) return;
+
+                const bar = Math.floor(beat / 8);
+                const beatInBar = beat % 8;
+                const chord = this.progression[bar];
+
+                // 1. 動態雙八度電子貝斯 (八分音符規律交替，帶有極佳的奔跑躍動感)
+                const octaveUp = (beatInBar % 2 === 1);
+                this.playBass(chord.bass, time, (60.0 / this.tempo / 2) * 0.95, octaveUp);
+
+                // 2. 霓虹科技電音旋律
+                if (beatInBar === 0 || beatInBar === 2 || beatInBar === 3 || beatInBar === 5 || beatInBar === 6) {
+                    const noteIndex = (beatInBar * 3) % chord.melody.length;
+                    const freq = chord.melody[noteIndex] * 2; // 調高一個八度使其更加高亢明亮
+                    this.playMelody(freq, time, (60.0 / this.tempo / 2) * 0.85);
+                }
+
+                // 3. 節奏合成鼓點
+                if (beatInBar % 2 === 1) {
+                    this.playSynthHihat(time);
+                }
+                if (beatInBar === 4) {
+                    this.playSynthSnare(time);
+                }
+            }
+
+            // 合成復古重低音貝斯
+            playBass(frequency, time, duration, octaveUp) {
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                const filter = this.ctx.createBiquadFilter();
+
+                osc.type = 'sawtooth';
+                const finalFreq = octaveUp ? frequency * 2 : frequency;
+                osc.frequency.setValueAtTime(finalFreq, time);
+
+                // 低通濾波器包絡 sweep，模擬 80 年代類比合成器
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(220, time);
+                filter.frequency.exponentialRampToValueAtTime(110, time + duration);
+
+                gain.gain.setValueAtTime(0.22, time);
+                gain.gain.exponentialRampToValueAtTime(0.01, time + duration);
+
+                osc.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.masterVolume);
+
+                osc.start(time);
+                osc.stop(time + duration);
+            }
+
+            // 合成閃亮旋律音色
+            playMelody(frequency, time, duration) {
+                const osc1 = this.ctx.createOscillator();
+                const osc2 = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                const filter = this.ctx.createBiquadFilter();
+
+                osc1.type = 'triangle';
+                osc1.frequency.setValueAtTime(frequency, time);
+                
+                // 微調音高產生合唱效果
+                osc2.type = 'sawtooth';
+                osc2.frequency.setValueAtTime(frequency + 4, time);
+
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(1200, time);
+                filter.frequency.exponentialRampToValueAtTime(500, time + duration);
+
+                gain.gain.setValueAtTime(0.12, time);
+                gain.gain.exponentialRampToValueAtTime(0.005, time + duration);
+
+                osc1.connect(filter);
+                osc2.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.masterVolume);
+
+                osc1.start(time);
+                osc2.start(time);
+                osc1.stop(time + duration);
+                osc2.stop(time + duration);
+            }
+
+            // 模擬金屬電子帽 (Hi-hat)
+            playSynthHihat(time) {
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                const filter = this.ctx.createBiquadFilter();
+
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(10000, time);
+
+                filter.type = 'highpass';
+                filter.frequency.setValueAtTime(7000, time);
+
+                gain.gain.setValueAtTime(0.05, time);
+                gain.gain.exponentialRampToValueAtTime(0.001, time + 0.04);
+
+                osc.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.masterVolume);
+
+                osc.start(time);
+                osc.stop(time + 0.05);
+            }
+
+            // 模擬重拍電子小鼓 (Snare)
+            playSynthSnare(time) {
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                const filter = this.ctx.createBiquadFilter();
+
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(180, time);
+                osc.frequency.exponentialRampToValueAtTime(80, time + 0.12);
+
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(900, time);
+
+                gain.gain.setValueAtTime(0.18, time);
+                gain.gain.exponentialRampToValueAtTime(0.01, time + 0.12);
+
+                osc.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.masterVolume);
+
+                osc.start(time);
+                osc.stop(time + 0.13);
+            }
+
+            // 觸發：躍起科幻音效
+            playJumpSound() {
+                if (!this.ctx || this.isMuted) return;
+                const time = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(150, time);
+                osc.frequency.exponentialRampToValueAtTime(650, time + 0.15);
+                
+                gain.gain.setValueAtTime(0.18, time);
+                gain.gain.exponentialRampToValueAtTime(0.01, time + 0.15);
+                
+                osc.connect(gain);
+                gain.connect(this.masterVolume);
+                
+                osc.start(time);
+                osc.stop(time + 0.15);
+            }
+
+            // 觸發：裝甲充能音效 (盾牌)
+            playShieldSound() {
+                if (!this.ctx || this.isMuted) return;
+                const time = this.ctx.currentTime;
+                const notes = [440, 554.37, 659.25, 880]; // A大調上升和弦
+                notes.forEach((freq, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(freq, time + idx * 0.06);
+                    
+                    gain.gain.setValueAtTime(0.12, time + idx * 0.06);
+                    gain.gain.exponentialRampToValueAtTime(0.01, time + idx * 0.06 + 0.1);
+                    
+                    osc.connect(gain);
+                    gain.connect(this.masterVolume);
+                    
+                    osc.start(time + idx * 0.06);
+                    osc.stop(time + idx * 0.06 + 0.12);
+                });
+            }
+
+            // 觸發：系統停機爆炸音效 (Game Over)
+            playGameOverSound() {
+                if (!this.ctx || this.isMuted) return;
+                const time = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(180, time);
+                osc.frequency.linearRampToValueAtTime(40, time + 0.6);
+                
+                gain.gain.setValueAtTime(0.35, time);
+                gain.gain.exponentialRampToValueAtTime(0.001, time + 0.6);
+                
+                osc.connect(gain);
+                gain.connect(this.masterVolume);
+                
+                osc.start(time);
+                osc.stop(time + 0.6);
+            }
+
+            stop() {
+                this.isPlaying = false;
+                if (this.timerId) {
+                    clearTimeout(this.timerId);
+                }
+            }
+
+            toggleMute() {
+                this.isMuted = !this.isMuted;
+                return this.isMuted;
+            }
+        }
+
+        // --- 畫布與遊戲變數設定 ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        const GAME_WIDTH = 1000;
+        const GAME_HEIGHT = 500;
+        
+        let scaleX = 1;
+        let scaleY = 1;
+
+        // 建立音效合成器實體
+        const bgm = new CyberSynthBGM();
+
+        function resizeCanvas() {
+            const container = document.getElementById('game-container');
+            let w = container.clientWidth || window.innerWidth;
+            let h = container.clientHeight || window.innerHeight;
+            
+            // 安全防護機制：若在 iframe 加載初期未取得尺寸，給予基本預設值防止比例爆掉
+            if (w <= 0) w = 800;
+            if (h <= 0) h = 450;
+
+            canvas.width = w;
+            canvas.height = h;
+            scaleX = w / GAME_WIDTH;
+            scaleY = h / GAME_HEIGHT;
+
+            // 確保非遊玩狀態下也維持基本畫面底圖
+            if (gameState !== 'PLAYING') {
+                drawBackground();
+            }
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+        window.addEventListener('orientationchange', () => {
+            setTimeout(resizeCanvas, 200);
+        });
+
+        const groundY = 400; 
+        
+        let gameState = 'START'; 
+        let animationId;
+        let score = 0;
+        let frames = 0;
+        let gameSpeed = 8;
+        let currentName = '';
+
+        // --- 隨機名稱生成器 ---
+        const namePrefixes = ["NEO", "CYBER", "NET", "VECTOR", "DEX", "MATRIX", "ZERO", "NEXUS", "KAY", "RIDER", "GHOST", "SHADOW", "ALPHA", "CHRONO", "TOXIC"];
+        const nameSuffixes = ["RUNNER", "NINJA", "HACKER", "PHANTOM", "BLADE", "COWBOY", "PUNK", "SPECTER", "VIPER", "HUNTER", "CRASH", "STRIKER", "GLITCH"];
+        
+        function generateCyberName() {
+            const p = namePrefixes[Math.floor(Math.random() * namePrefixes.length)];
+            const s = nameSuffixes[Math.floor(Math.random() * nameSuffixes.length)];
+            const num = Math.floor(1000 + Math.random() * 9000);
+            return `${p}_${s}_${num}`;
+        }
+
+        function setupPlayerName() {
+            try {
+                let savedName = localStorage.getItem('cyber_player_codename');
+                if (!savedName) {
+                    savedName = generateCyberName();
+                    localStorage.setItem('cyber_player_codename', savedName);
+                }
+                currentName = savedName;
+            } catch (e) {
+                currentName = generateCyberName();
+            }
+            document.getElementById('allocatedNameDisplay').textContent = currentName;
+        }
+
+        document.getElementById('rerollBtn').addEventListener('click', (e) => {
+            e.stopPropagation(); // 防止冒泡干擾
+            // 用戶互動時順便初始化音訊，避免瀏覽器安全阻擋
+            bgm.init();
+            currentName = generateCyberName();
+            try {
+                localStorage.setItem('cyber_player_codename', currentName);
+            } catch (e) {}
+            document.getElementById('allocatedNameDisplay').textContent = currentName;
+        });
+
+        // 靜音開關監聽器
+        const muteBtn = document.getElementById('muteBtn');
+        muteBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            bgm.init();
+            const isCurrentlyMuted = bgm.toggleMute();
+            if (isCurrentlyMuted) {
+                muteBtn.textContent = '🔇';
+                muteBtn.classList.remove('border-cyan-500', 'text-cyan-400');
+                muteBtn.classList.add('border-red-500', 'text-red-400');
+            } else {
+                muteBtn.textContent = '🔊';
+                muteBtn.classList.remove('border-red-500', 'text-red-400');
+                muteBtn.classList.add('border-cyan-500', 'text-cyan-400');
+                bgm.start();
+            }
+        });
+
+        // --- 視覺特效變數 ---
+        let particles = [];
+        let gridOffset = 0;
+
+        // --- 模擬模式假資料 ---
+        let mockLeaderboard = [
+            {name: "CYBER_VIPER_9241", score: 4500},
+            {name: "MATRIX_HUNTER_1102", score: 3200},
+            {name: "ZERO_GLITCH_5583", score: 2150},
+            {name: "NEO_RUNNER_7392", score: 1800},
+            {name: "KAY_BLADE_8402", score: 950}
+        ];
+
+        // --- 遊戲物件 ---
+        const player = {
+            x: 100,
+            y: groundY - 50,
+            w: 38,
+            h: 50,
+            dy: 0,
+            jumpForce: 15.5,
+            gravity: 0.8,
+            jumpCount: 0,
+            maxJumps: 2, 
+            hasShield: false,
+            shieldTimer: 0,
+            
+            jump: function() {
+                if (this.jumpCount < this.maxJumps) {
+                    this.dy = -this.jumpForce;
+                    this.jumpCount++;
+                    bgm.playJumpSound(); // 播放跳躍合成音
+                    createParticles(this.x + this.w/2, this.y + this.h, 12, 'cyan');
+                }
+            },
+            
+            update: function() {
+                this.dy += this.gravity;
+                this.y += this.dy;
+                
+                if (this.y + this.h >= groundY) {
+                    this.y = groundY - this.h;
+                    this.dy = 0;
+                    this.jumpCount = 0; 
+                }
+
+                if (this.hasShield) {
+                    this.shieldTimer--;
+                    if (this.shieldTimer <= 0) {
+                        this.hasShield = false;
+                    }
+                }
+            },
+            
+            draw: function() {
+                ctx.save();
+                ctx.scale(scaleX, scaleY);
+
+                ctx.fillStyle = "#00FFFF";
+                ctx.shadowBlur = 12;
+                ctx.shadowColor = "#00FFFF";
+                ctx.fillRect(this.x, this.y, this.w, this.h);
+                ctx.shadowBlur = 0; 
+
+                ctx.fillStyle = "#000";
+                ctx.fillRect(this.x + 6, this.y + 12, 26, 6); 
+                
+                if (this.jumpCount > 0) {
+                    ctx.fillStyle = "#FF00FF";
+                    ctx.beginPath();
+                    ctx.moveTo(this.x + 6, this.y + this.h);
+                    ctx.lineTo(this.x + 19, this.y + this.h + Math.random() * 18 + 7);
+                    ctx.lineTo(this.x + 32, this.y + this.h);
+                    ctx.fill();
+                }
+
+                if (this.hasShield) {
+                    ctx.beginPath();
+                    ctx.arc(this.x + this.w/2, this.y + this.h/2, 42, 0, Math.PI * 2);
+                    ctx.strokeStyle = `rgba(0, 255, 255, ${0.5 + Math.sin(frames * 0.1) * 0.3})`;
+                    ctx.lineWidth = 3.5;
+                    ctx.stroke();
+                    
+                    ctx.fillStyle = "cyan";
+                    ctx.fillRect(this.x, this.y - 18, (this.shieldTimer / 300) * this.w, 5);
+                }
+
+                ctx.restore(); 
+            }
+        };
+
+        let obstacles = [];
+        let items = [];
+
+        function createParticles(x, y, count, color) {
+            for(let i=0; i<count; i++) {
+                particles.push({
+                    x: x,
+                    y: y,
+                    vx: (Math.random() - 0.5) * 6,
+                    vy: (Math.random() - 0.5) * 6,
+                    life: 1,
+                    color: color === 'cyan' ? '#00FFFF' : (color === 'magenta' ? '#FF00FF' : '#FFF')
+                });
+            }
+        }
+
+        function drawParticles() {
+            ctx.save();
+            ctx.scale(scaleX, scaleY);
+            for(let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.life -= 0.04;
+                
+                if(p.life <= 0) {
+                    particles.splice(i, 1);
+                    continue;
+                }
+                
+                ctx.fillStyle = `rgba(${p.color === '#00FFFF' ? '0,255,255' : (p.color==='#FF00FF'?'255,0,255':'255,255,255')}, ${p.life})`;
+                ctx.fillRect(p.x, p.y, 4, 4);
+            }
+            ctx.restore();
+        }
+
+        function handleObstaclesAndItems() {
+            let spawnRate = Math.max(45, 110 - Math.floor(gameSpeed * 4));
+            
+            if (frames % spawnRate === 0 && frames > 50) {
+                let isFlying = Math.random() > 0.6;
+                obstacles.push({
+                    x: GAME_WIDTH,
+                    y: isFlying ? groundY - 125 : groundY - 75,
+                    w: isFlying ? 50 : 25,
+                    h: isFlying ? 25 : 75,
+                    type: isFlying ? 'drone' : 'laser'
+                });
+            }
+
+            if (frames % 420 === 0 && frames > 100) { 
+                items.push({
+                    x: GAME_WIDTH,
+                    y: groundY - 140 - Math.random() * 60,
+                    w: 30,
+                    h: 30,
+                    type: 'shield'
+                });
+            }
+
+            ctx.save();
+            ctx.scale(scaleX, scaleY);
+
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                let obs = obstacles[i];
+                obs.x -= gameSpeed;
+                
+                if (obs.type === 'laser') {
+                    ctx.fillStyle = "#FF00FF";
+                    ctx.shadowBlur = 18;
+                    ctx.shadowColor = "#FF00FF";
+                    ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+                    ctx.shadowBlur = 0;
+                    ctx.fillStyle = "#FFF";
+                    ctx.fillRect(obs.x + obs.w/2 - 2, obs.y, 4, obs.h);
+                } else { 
+                    ctx.fillStyle = "#FF0000";
+                    ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+                    ctx.fillStyle = "#FFF";
+                    ctx.beginPath();
+                    ctx.arc(obs.x + obs.w/2, obs.y + obs.h/2, 6, 0, Math.PI*2);
+                    ctx.fill();
+                    ctx.strokeStyle = "rgba(255,0,0,0.3)";
+                    ctx.beginPath();
+                    ctx.moveTo(obs.x + obs.w/2, obs.y + obs.h);
+                    ctx.lineTo(obs.x - 25, groundY);
+                    ctx.lineTo(obs.x + obs.w + 25, groundY);
+                    ctx.closePath();
+                    ctx.stroke();
+                }
+
+                let padding = 6;
+                if (player.x + padding < obs.x + obs.w &&
+                    player.x + player.w - padding > obs.x &&
+                    player.y + padding < obs.y + obs.h &&
+                    player.y + player.h - padding > obs.y) {
+                    
+                    if (player.hasShield) {
+                        bgm.playSynthHihat(ctx.currentTime); // 盾牌碎裂音效 fallback
+                        createParticles(obs.x, obs.y, 25, 'magenta');
+                        obstacles.splice(i, 1);
+                        player.hasShield = false;
+                        player.shieldTimer = 0;
+                        score += 50; 
+                    } else {
+                        ctx.restore(); 
+                        triggerGameOver();
+                        return;
+                    }
+                }
+            }
+            
+            for (let i = items.length - 1; i >= 0; i--) {
+                let item = items[i];
+                item.x -= gameSpeed;
+                
+                ctx.beginPath();
+                ctx.arc(item.x + item.w/2, item.y + item.h/2, 15, 0, Math.PI*2);
+                ctx.fillStyle = "rgba(0, 255, 255, 0.8)";
+                ctx.fill();
+                ctx.strokeStyle = "#FFF";
+                ctx.lineWidth = 2.5;
+                ctx.stroke();
+                
+                ctx.fillStyle = "#FFF";
+                ctx.fillRect(item.x + item.w/2 - 1.5, item.y + item.h/2 - 8, 3, 16);
+                ctx.fillRect(item.x + item.w/2 - 8, item.y + item.h/2 - 1.5, 16, 3);
+
+                if (player.x < item.x + item.w &&
+                    player.x + player.w > item.x &&
+                    player.y < item.y + item.h &&
+                    player.y + player.h > item.y) {
+                    
+                    player.hasShield = true;
+                    player.shieldTimer = 300;
+                    bgm.playShieldSound(); // 播放收集到盾牌的音效
+                    createParticles(item.x, item.y, 18, 'cyan');
+                    items.splice(i, 1);
+                }
+            }
+
+            ctx.restore();
+
+            obstacles = obstacles.filter(obs => obs.x + obs.w > 0);
+            items = items.filter(item => item.x + item.w > 0);
+        }
+
+        function drawBackground() {
+            // 背景清理
+            ctx.fillStyle = "#050510";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.save();
+            ctx.scale(scaleX, scaleY);
+
+            ctx.strokeStyle = "rgba(0, 255, 255, 0.1)";
+            ctx.lineWidth = 1;
+            gridOffset = (gridOffset + gameSpeed * 0.5) % 50;
+            
+            for(let x = -gridOffset; x < GAME_WIDTH; x += 50) {
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, groundY);
+                ctx.stroke();
+            }
+            for(let y = 0; y < groundY; y += 50) {
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(GAME_WIDTH, y);
+                ctx.stroke();
+            }
+
+            ctx.fillStyle = "#0a0a2a";
+            ctx.fillRect(60, groundY - 100, 80, 100);
+            ctx.fillRect(180, groundY - 150, 100, 150);
+            ctx.fillRect(420, groundY - 110, 70, 110);
+            ctx.fillRect(650, groundY - 180, 90, 180);
+            ctx.fillRect(820, groundY - 80, 110, 80);
+
+            ctx.fillStyle = "#001122"; 
+            ctx.fillRect(0, groundY, GAME_WIDTH, GAME_HEIGHT - groundY);
+            
+            ctx.shadowBlur = 12;
+            ctx.shadowColor = "#00FFFF";
+            ctx.fillStyle = "#00FFFF"; 
+            ctx.fillRect(0, groundY, GAME_WIDTH, 4);
+            ctx.shadowBlur = 0;
+
+            ctx.fillStyle = "#00FFFF";
+            ctx.font = "bold 26px 'Orbitron', sans-serif";
+            ctx.fillText(`SYS_SCORE: ${Math.floor(score)}`, 25, 45);
+            
+            ctx.fillStyle = "rgba(0, 255, 255, 0.5)";
+            ctx.font = "14px 'Orbitron', sans-serif";
+            ctx.fillText(`SPD_MULT: ${(gameSpeed/8).toFixed(2)}x`, 25, 75);
+
+            ctx.restore();
+        }
+
+        function animate() {
+            if (gameState !== 'PLAYING') return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            drawBackground();
+            player.update();
+            player.draw();
+            handleObstaclesAndItems();
+            drawParticles();
+            
+            score += (gameSpeed * 0.05); 
+            gameSpeed += 0.006; 
+            frames++;
+
+            animationId = requestAnimationFrame(animate);
+        }
+
+        function startGame() {
+            document.getElementById('start-screen').classList.add('opacity-0');
+            
+            // 點擊開始時，啟動背景音樂
+            bgm.start();
+
+            setTimeout(() => {
+                document.getElementById('start-screen').classList.add('hidden');
+                
+                score = 0;
+                frames = 0;
+                gameSpeed = 8;
+                obstacles = [];
+                items = [];
+                particles = [];
+                player.y = groundY - player.h;
+                player.dy = 0;
+                player.jumpCount = 0;
+                player.hasShield = false;
+                gameState = 'PLAYING';
+                
+                animate();
+            }, 300);
+        }
+
+        function triggerGameOver() {
+            gameState = 'GAMEOVER';
+            cancelAnimationFrame(animationId);
+            
+            bgm.playGameOverSound(); // 播放故障爆炸音效
+            bgm.stop(); // 暫停 BGM 循環
+
+            const finalScoreVal = Math.floor(score);
+            document.getElementById('finalScore').textContent = finalScoreVal;
+            document.getElementById('finalPlayerName').textContent = currentName;
+            
+            const gameOverScreen = document.getElementById('game-over-screen');
+            gameOverScreen.classList.remove('hidden');
+            void gameOverScreen.offsetWidth;
+            gameOverScreen.classList.remove('opacity-0');
+
+            document.getElementById('restartBtn').classList.add('hidden');
+            document.getElementById('gameOverFeedbackBtn').classList.add('hidden');
+            document.getElementById('leaderboard-container').classList.add('hidden');
+            document.getElementById('loading-leaderboard').classList.remove('hidden');
+
+            submitAndFetchLeaderboard(currentName, finalScoreVal);
+        }
+
+        async function submitAndFetchLeaderboard(name, scoreValue) {
+            const statusBadge = document.getElementById('connection-status');
+            let fetchedData = [];
+
+            const isDefaultUrl = !GAS_URL || GAS_URL.trim() === "" || GAS_URL.includes("YOUR_ACTUAL_ID");
+
+            if (isDefaultUrl) {
+                console.log("偵測到未填寫 GAS 網址。進入本地模擬模式。");
+                mockLeaderboard.push({ name: name, score: scoreValue });
+                mockLeaderboard.sort((a, b) => b.score - a.score);
+                fetchedData = mockLeaderboard.slice(0, 10);
+                
+                statusBadge.textContent = "SIMULATION MODE (OFFLINE)";
+                statusBadge.className = "text-[9px] sm:text-xs px-2 py-1 rounded bg-yellow-900 text-yellow-400 border border-yellow-600 font-mono";
+                await new Promise(r => setTimeout(r, 1000)); 
+            } else {
+                try {
+                    const requestUrl = `${GAS_URL}?action=save&name=${encodeURIComponent(name)}&score=${scoreValue}`;
+                    const response = await fetch(requestUrl);
+                    if (!response.ok) throw new Error("NETWORK_ERR");
+                    fetchedData = await response.json();
+                    
+                    statusBadge.textContent = "DATALINK: ONLINE (CLOUD)";
+                    statusBadge.className = "text-[9px] sm:text-xs px-2 py-1 rounded bg-green-900 text-green-400 border border-green-600 font-mono";
+                } catch (err) {
+                    console.error("試算表上傳失敗，切換為本地暫存模式：", err);
+                    mockLeaderboard.push({ name: name, score: scoreValue });
+                    mockLeaderboard.sort((a, b) => b.score - a.score);
+                    fetchedData = mockLeaderboard.slice(0, 10);
+                    
+                    statusBadge.textContent = "DATALINK: OFFLINE";
+                    statusBadge.className = "text-[9px] sm:text-xs px-2 py-1 rounded bg-red-900 text-red-400 border border-red-600 font-mono";
+                }
+            }
+
+            renderLeaderboard(fetchedData);
+        }
+
+        function renderLeaderboard(data) {
+            const listElement = document.getElementById('leaderboard-list');
+            listElement.innerHTML = '';
+
+            data.forEach((item, index) => {
+                const li = document.createElement('li');
+                
+                let rankStyle = "bg-gray-800/50 text-gray-400 border border-gray-700";
+                let rankIcon = `0${index + 1}`.slice(-2);
+                if (index === 0) { rankStyle = "bg-cyan-900/40 text-cyan-300 border border-cyan-500 shadow-[0_0_10px_rgba(0,255,255,0.2)]"; rankIcon = "⚡"; }
+                if (index === 1) { rankStyle = "bg-gray-700/40 text-gray-200 border border-gray-500"; rankIcon = "II"; }
+                if (index === 2) { rankStyle = "bg-gray-800/60 text-gray-400 border border-gray-600"; rankIcon = "III"; }
+
+                const isCurrentPlayer = (item.name === currentName && item.score === Math.floor(score));
+                if (isCurrentPlayer && index > 2) {
+                    rankStyle += " border-l-4 border-l-cyan-400 text-cyan-100";
+                }
+
+                li.className = `flex justify-between items-center p-2.5 sm:p-3 rounded ${rankStyle} font-mono`;
+                li.innerHTML = `
+                    <div class="w-10 sm:w-12 text-center font-bold text-xs sm:text-sm">${rankIcon}</div>
+                    <div class="flex-1 font-bold text-xs sm:text-sm tracking-wider truncate px-2 ${isCurrentPlayer ? 'text-white font-black' : ''}">${item.name}</div>
+                    <div class="w-20 sm:w-24 text-right font-black text-sm sm:text-lg text-cyan-400">${item.score}</div>
+                `;
+                listElement.appendChild(li);
+            });
+
+            document.getElementById('loading-leaderboard').classList.add('hidden');
+            document.getElementById('leaderboard-container').classList.remove('hidden');
+            document.getElementById('restartBtn').classList.remove('hidden');
+            document.getElementById('gameOverFeedbackBtn').classList.remove('hidden'); 
+            document.getElementById('leaderboard-container').classList.add('flex');
+        }
+
+        function resetGameUI() {
+            // 在重置介面或重新遊玩時，再次試圖播放 BGM
+            bgm.init();
+            bgm.start();
+
+            const gameOverScreen = document.getElementById('game-over-screen');
+            gameOverScreen.classList.add('opacity-0');
+            setTimeout(() => {
+                gameOverScreen.classList.add('hidden');
+                const startScreen = document.getElementById('start-screen');
+                startScreen.classList.remove('hidden');
+                void startScreen.offsetWidth;
+                startScreen.classList.remove('opacity-0');
+            }, 300);
+        }
+
+        // --- 核心按鈕監聽 (點擊開始 & 再玩一次) ---
+        document.getElementById('startBtn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            startGame();
+        });
+        document.getElementById('restartBtn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            resetGameUI();
+        });
+
+        // --- 遊戲跳躍操控綁定 (只綁定在 Canvas 上，避開按鈕點擊干擾) ---
+        canvas.addEventListener('mousedown', (e) => {
+            if (gameState === 'PLAYING') {
+                player.jump();
+                e.preventDefault();
+            }
+        });
+
+        canvas.addEventListener('touchstart', (e) => {
+            if (gameState === 'PLAYING') {
+                player.jump();
+                e.preventDefault();
+            }
+        }, { passive: false });
+        
+        // --- 鍵盤監聽 ---
+        window.addEventListener('keydown', (e) => {
+            if ((e.code === 'Space' || e.code === 'ArrowUp') && gameState === 'PLAYING') {
+                player.jump();
+                e.preventDefault(); 
+            } else if (e.code === 'Enter') {
+                if (gameState === 'START' && !document.getElementById('start-screen').classList.contains('hidden')) {
+                    startGame();
+                } else if (gameState === 'GAMEOVER' && !document.getElementById('restartBtn').classList.contains('hidden')) {
+                    resetGameUI();
+                }
+            }
+        });
+
+        // --- 初始化呼叫 ---
+        window.onload = function() {
+            setupPlayerName();
+            resizeCanvas();
+            
+            // 繪製初始系統就緒畫面
+            ctx.fillStyle = "#050510";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = "#00FFFF";
+            ctx.font = "20px 'Orbitron', sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText("SYSTEM ONLINE. READY TO COMMENCE...", canvas.width / 2, canvas.height / 2);
+            ctx.textAlign = "left";
+        };
+    </script>
+</body>
+</html>
